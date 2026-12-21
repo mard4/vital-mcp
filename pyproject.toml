@@ -11,13 +11,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-render = ["dawdreamer>=0.8"]
+render = ["dawdreamer>=0.8", "soundfile>=0.12.1"]
 
 [project.scripts]
 vital-mcp = "vital_mcp.server:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "soundfile>=0.12.1"]
 
 [build-system]
 requires = ["hatchling"]
