@@ -337,23 +337,24 @@ def output_path(name, out_path=None):
 
 
 def read_wav(path):
-    """[channels, samples] float audio and sample rate from a PCM WAV (16/24/32-bit)."""
-    with wave.open(str(path), "rb") as wav:
-        width, channels, rate = wav.getsampwidth(), wav.getnchannels(), wav.getframerate()
-        if wav.getnframes() > 120 * rate:
-            raise ValueError("Reference is longer than 120 seconds; trim it first")
-        raw = wav.readframes(wav.getnframes())
-    if width == 2:
-        data = np.frombuffer(raw, dtype="<i2") / 32768.0
-    elif width == 3:
-        b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3)
-        ints = (b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8) | (b[:, 2].astype(np.int32) << 16))
-        data = np.where(ints >= 1 << 23, ints - (1 << 24), ints) / float(1 << 23)
-    elif width == 4:
-        data = np.frombuffer(raw, dtype="<i4") / float(1 << 31)
-    else:
-        raise ValueError("Only 16, 24 or 32-bit PCM WAV files are supported")
-    return data.reshape(-1, channels).T.astype(np.float64), rate
+    """Read PCM or IEEE float WAV references as [channels, samples] and sample rate."""
+    import soundfile as sf  # Only needed by the render extra.
+
+    try:
+        with sf.SoundFile(path) as wav:
+            if wav.format not in ("WAV", "WAVEX") or wav.subtype not in (
+                "PCM_16", "PCM_24", "PCM_32", "FLOAT"
+            ):
+                raise ValueError("Use a 16/24/32-bit PCM or 32-bit float WAV reference")
+            rate = wav.samplerate
+            if wav.frames > 120 * rate:
+                raise ValueError("Reference is longer than 120 seconds; trim it first")
+            audio = wav.read(dtype="float64", always_2d=True)
+    except sf.LibsndfileError as exc:
+        raise ValueError(f"Cannot read reference WAV: {exc}") from exc
+    if not np.isfinite(audio).all():
+        raise ValueError("Reference WAV contains non-finite samples")
+    return audio.T, rate
 
 
 # --- Analysis --------------------------------------------------------------------------

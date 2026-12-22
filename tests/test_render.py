@@ -95,6 +95,46 @@ def test_wav_roundtrip_and_unique_names(tmp_path, monkeypatch):
         R.output_path("Test", str(tmp_path / "x.mp3"))
 
 
+@pytest.mark.parametrize("subtype", ["PCM_16", "PCM_24", "PCM_32", "FLOAT"])
+def test_reference_wav_formats(tmp_path, subtype):
+    import soundfile as sf
+
+    path = tmp_path / "reference.wav"
+    samples = np.array([[0.25, -0.5], [-0.125, 0.75], [0.5, 0.0]])
+    sf.write(path, samples, 48000, subtype=subtype)
+    audio, rate = R.read_wav(path)
+    assert rate == 48000
+    np.testing.assert_array_equal(audio, samples.T)
+
+
+def test_float_reference_preserves_headroom_and_rejects_nonfinite(tmp_path):
+    import soundfile as sf
+
+    path = tmp_path / "mono.wav"
+    sf.write(path, [1.25, -0.25], 44100, subtype="FLOAT")
+    audio, _ = R.read_wav(path)
+    np.testing.assert_array_equal(audio, [[1.25, -0.25]])
+    sf.write(path, [0.0, np.nan], 44100, subtype="FLOAT")
+    with pytest.raises(ValueError, match="non-finite"):
+        R.read_wav(path)
+
+
+def test_float_reference_duration_limit(tmp_path):
+    import soundfile as sf
+
+    path = tmp_path / "long.wav"
+    sf.write(path, np.zeros(120 * 8000 + 1), 8000, subtype="FLOAT")
+    with pytest.raises(ValueError, match="120 seconds"):
+        R.read_wav(path)
+
+
+def test_invalid_reference_wav(tmp_path):
+    path = tmp_path / "bad.wav"
+    path.write_bytes(b"not a wave file")
+    with pytest.raises(ValueError, match="Cannot read reference WAV"):
+        R.read_wav(path)
+
+
 def _can_render():
     if importlib.util.find_spec("dawdreamer") is None:
         return False
