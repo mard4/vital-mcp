@@ -95,7 +95,7 @@ def test_wav_roundtrip_and_unique_names(tmp_path, monkeypatch):
         R.output_path("Test", str(tmp_path / "x.mp3"))
 
 
-@pytest.mark.parametrize("subtype", ["PCM_16", "PCM_24", "PCM_32", "FLOAT"])
+@pytest.mark.parametrize("subtype", ["PCM_16", "PCM_24", "PCM_32", "FLOAT", "DOUBLE"])
 def test_reference_wav_formats(tmp_path, subtype):
     import soundfile as sf
 
@@ -125,6 +125,21 @@ def test_float_reference_duration_limit(tmp_path):
     path = tmp_path / "long.wav"
     sf.write(path, np.zeros(120 * 8000 + 1), 8000, subtype="FLOAT")
     with pytest.raises(ValueError, match="120 seconds"):
+        R.read_wav(path)
+
+
+def test_missing_reference_wav(tmp_path):
+    with pytest.raises(FileNotFoundError, match="Reference WAV not found"):
+        R.read_wav(tmp_path / "missing.wav")
+
+
+def test_reference_without_soundfile(tmp_path, monkeypatch):
+    import sys
+
+    path = tmp_path / "reference.wav"
+    path.write_bytes(b"")
+    monkeypatch.setitem(sys.modules, "soundfile", None)
+    with pytest.raises(R.RenderError, match="Rendering isn't installed"):
         R.read_wav(path)
 
 
