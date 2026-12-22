@@ -167,7 +167,7 @@ sounds off"*, *"make it brighter and check it"*, *"does it clip?"*.
 - `notes`: what gets played. A pattern (`riff`, `note`, `chord`, `bass`, `pluck`) or your own
   notes, plus `bpm`, `transpose` and `tail` (seconds rendered after the last note, for release,
   delay and reverb).
-- `reference`: a WAV of a sound you want to match (16/24/32-bit PCM or 32-bit float). The reply compares tonal balance and levels
+- `reference`: a WAV of a sound you want to match (16/24/32-bit PCM or 32/64-bit float). The reply compares tonal balance and levels
   against it.
 
 ## License

@@ -338,14 +338,20 @@ def output_path(name, out_path=None):
 
 def read_wav(path):
     """Read PCM or IEEE float WAV references as [channels, samples] and sample rate."""
-    import soundfile as sf  # Only needed by the render extra.
+    try:
+        import soundfile as sf  # Only needed by the render extra.
+    except ImportError as exc:
+        raise RenderError(MISSING_DAWDREAMER) from exc
 
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Reference WAV not found: {path}")
     try:
         with sf.SoundFile(path) as wav:
             if wav.format not in ("WAV", "WAVEX") or wav.subtype not in (
-                "PCM_16", "PCM_24", "PCM_32", "FLOAT"
+                "PCM_16", "PCM_24", "PCM_32", "FLOAT", "DOUBLE"
             ):
-                raise ValueError("Use a 16/24/32-bit PCM or 32-bit float WAV reference")
+                raise ValueError("Use a 16/24/32-bit PCM or 32/64-bit float WAV reference")
             rate = wav.samplerate
             if wav.frames > 120 * rate:
                 raise ValueError("Reference is longer than 120 seconds; trim it first")

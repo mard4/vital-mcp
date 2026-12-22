@@ -244,7 +244,7 @@ def render_preset(
       with start/length in beats at bpm.
     tail: seconds rendered after the last note-off (release, delay, reverb).
     transpose: semitones added to every note, e.g. -12 to hear a pattern an octave down.
-    reference: path to a WAV (16/24/32-bit PCM or 32-bit float) to compare tonal balance and levels against.
+    reference: path to a WAV (16/24/32-bit PCM or 32/64-bit float) to compare tonal balance and levels against.
     out_path: where to save the WAV; by default a temp folder (vital-mcp/renders).
 
     Returns the WAV path plus: peak/RMS dBFS, clipping, crest factor, stereo correlation,
