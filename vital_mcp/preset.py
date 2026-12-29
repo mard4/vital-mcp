@@ -8,6 +8,7 @@ import platform
 import re
 import shutil
 import time
+from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
@@ -488,23 +489,101 @@ def get_parameters(preset, names=None, prefix=None, non_default_only=False):
     return result
 
 
+def _routes(settings):
+    return {i: route for i, route in enumerate(settings.get("modulations", []), 1)
+            if route.get("source") and route.get("destination")}
+
+
+def _route_label(settings, slot, route):
+    if not route:
+        return "none"
+    amount = _get(settings, f"modulation_{slot}_amount")
+    return f'{route["source"]} -> {route["destination"]} (amount {amount})'
+
+
+def _wave_bytes(data):
+    try:
+        return base64.b64decode("".join(data.split()), validate=True)
+    except ValueError:
+        return data
+
+
+def _different(a, b):
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) > 1e-6
+    return a != b
+
+
+def _shape_diff(path, a, b):
+    """Compare curves and ordered wavetable structures without printing large arrays."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        for key in sorted((a.keys() | b.keys()) - {"name", "author", "version"}):
+            if key not in a or key not in b:
+                yield f"{path} {key}: {'added' if key in b else 'removed'}"
+            elif key == "wave_data" and isinstance(a[key], str) and isinstance(b[key], str):
+                if a[key] != b[key] and _wave_bytes(a[key]) != _wave_bytes(b[key]):
+                    yield f"{path} {key}: changed"
+            else:
+                yield from _shape_diff(f"{path} {key}", a[key], b[key])
+    elif isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            yield f"{path}: {len(a)} -> {len(b)} entries"
+        for i, (left, right) in enumerate(zip(a, b), 1):
+            if isinstance(left, dict) and isinstance(right, dict):
+                yield from _shape_diff(f"{path.removesuffix('s')} {i}", left, right)
+            elif _different(left, right):
+                yield f"{path}: changed (first difference at index {i - 1})"
+                break
+    elif _different(a, b):
+        yield f"{path}: {a} -> {b}" if isinstance(a, (int, float)) else f"{path}: changed"
+
+
+def _line_content(shape):
+    count = len(shape.get("points", [])) // 2
+    return {"smooth": False, "powers": [0.0] * count} | shape
+
+
+def _modulation_diff(sa, sb):
+    # Slot identity matters for duplicate routes and modulation of other slots.
+    ma, mb = _routes(sa), _routes(sb)
+    linear = lfo_shape({"points": [[0, 0], [1, 1]]})
+    for slot in sorted(ma.keys() | mb.keys()):
+        left, right = ma.get(slot, {}), mb.get(slot, {})
+        path = f"mod slot {slot}"
+        fields = ("bipolar", "stereo", "bypass", "power")
+        if any(left.get(key) != right.get(key) for key in ("source", "destination")):
+            old = _route_label(sa, slot, left)
+            new = _route_label(sb, slot, right)
+            yield f"{path}: {old} -> {new}"
+        else:
+            path += f' ({left["source"]} -> {left["destination"]})'
+            fields = ("amount",) + fields
+        for field in fields:
+            name = f"modulation_{slot}_{field}"
+            yield from _shape_diff(f"{path} {field}", _get(sa, name), _get(sb, name))
+        # Vital omits the mapping for a linear response.
+        mapping_a = _line_content(left.get("line_mapping", linear))
+        mapping_b = _line_content(right.get("line_mapping", linear))
+        yield from _shape_diff(f"{path} line_mapping", mapping_a, mapping_b)
+
+
 def diff(a, b):
+    """Compare stored settings, including unused shapes, without predicting audibility."""
     sa, sb = a["settings"], b["settings"]
     changes = []
     for name in P.schema():
         va, vb = _get(sa, name), _get(sb, name)
         if abs(va - vb) > 1e-6 and not name.startswith("modulation_"):
             changes.append(f"{name}: {P.to_display(name, va, sa)} -> {P.to_display(name, vb, sb)}")
-    ma = {(m["source"], m["destination"]): m["amount"] for m in active_modulations(sa)}
-    mb = {(m["source"], m["destination"]): m["amount"] for m in active_modulations(sb)}
-    for key in sorted(ma.keys() | mb.keys()):
-        if ma.get(key) != mb.get(key):
-            changes.append(f"mod {key[0]} -> {key[1]}: {ma.get(key, 'none')} -> {mb.get(key, 'none')}")
-    for i in range(NUM_OSCILLATORS):
-        wa = W.summarize(sa.get("wavetables", [{}] * 3)[i])
-        wb = W.summarize(sb.get("wavetables", [{}] * 3)[i])
-        if wa != wb:
-            changes.append(f"osc {i + 1} wavetable: {wa} -> {wb}")
+
+    changes.extend(_modulation_diff(sa, sb))
+    lfos = zip_longest(sa.get("lfos", []), sb.get("lfos", []), fillvalue=lfo_shape("triangle"))
+    for i, (left, right) in enumerate(lfos, 1):
+        changes.extend(_shape_diff(f"LFO {i}", _line_content(left), _line_content(right)))
+
+    tables = zip_longest(sa.get("wavetables", []), sb.get("wavetables", []), fillvalue={})
+    for i, (left, right) in enumerate(tables, 1):
+        changes.extend(_shape_diff(f"osc {i} wavetable", left, right))
     return changes
 
 
